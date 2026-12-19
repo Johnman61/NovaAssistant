@@ -1,0 +1,2393 @@
+name: Build Nova APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate Nova project files
+        run: |
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/xml
+          mkdir -p app/src/main/java/com/nova/offlineassistant/accessibility
+          mkdir -p app/src/main/java/com/nova/offlineassistant/apps
+          mkdir -p app/src/main/java/com/nova/offlineassistant/data
+          mkdir -p app/src/main/java/com/nova/offlineassistant/executor
+          mkdir -p app/src/main/java/com/nova/offlineassistant/feedback
+          mkdir -p app/src/main/java/com/nova/offlineassistant/parser
+          mkdir -p app/src/main/java/com/nova/offlineassistant/ui/theme
+          mkdir -p app/src/main/java/com/nova/offlineassistant/voice
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "NovaAssistant"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.20" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.0.20" apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/proguard-rules.pro
+          -keep class com.sun.jna.** { *; }
+          -keep class org.vosk.** { *; }
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+          }
+
+          android {
+              namespace = "com.nova.offlineassistant"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.nova.offlineassistant"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+
+                  ndk {
+                      abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = true
+                      isShrinkResources = true
+                      proguardFiles(
+                          getDefaultProguardFile("proguard-android-optimize.txt"),
+                          "proguard-rules.pro"
+                      )
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+              buildFeatures {
+                  compose = true
+              }
+
+              androidResources {
+                  noCompress += listOf("mdl", "fst", "conf", "mat", "stats", "dubm", "ie", "txt")
+              }
+          }
+
+          dependencies {
+              val composeBom = platform("androidx.compose:compose-bom:2024.09.02")
+              implementation(composeBom)
+
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+              implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
+              implementation("androidx.activity:activity-compose:1.9.2")
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.ui:ui-graphics")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-extended")
+
+              implementation("net.java.dev.jna:jna:5.13.0@aar")
+              implementation("com.alphacephei:vosk-android:0.3.47") {
+                  exclude(group = "net.java.dev.jna", module = "jna")
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+
+              <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.VIBRATE" />
+              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+              <uses-permission android:name="android.permission.WRITE_SETTINGS"
+                  tools:ignore="ProtectedPermissions" />
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+                  tools:ignore="QueryAllPackagesPermission" />
+
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+              </queries>
+
+              <application
+                  android:name=".NovaApp"
+                  android:allowBackup="false"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.NovaAssistant">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".voice.VoiceAssistantService"
+                      android:enabled="true"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone" />
+
+                  <service
+                      android:name=".accessibility.NovaAccessibilityService"
+                      android:exported="true"
+                      android:label="@string/accessibility_service_label"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_service_config" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/strings.xml
+          <resources>
+              <string name="app_name">Nova</string>
+              <string name="accessibility_service_label">Nova Voice Control</string>
+              <string name="accessibility_service_description">
+                  Performs navigation actions, screen gestures, and Quick Settings toggles requested by voice. Never reads, logs, or stores screen content.
+              </string>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/themes.xml
+          <resources>
+              <style name="Theme.NovaAssistant" parent="android:Theme.Material.Light.NoActionBar" />
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagReportViewIds"
+              android:canPerformGestures="true"
+              android:canRetrieveWindowContent="true"
+              android:description="@string/accessibility_service_description"
+              android:notificationTimeout="100" />
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/AppConstants.kt
+          package com.nova.offlineassistant
+
+          object AppConstants {
+              const val ASSISTANT_NAME = "Nova"
+              const val WAKE_WORD = "hey nova"
+              const val MODEL_ASSET_DIR = "model-en-us"
+              const val SAMPLE_RATE = 16000f
+              const val COMMAND_LISTEN_TIMEOUT_MS = 5500L
+              const val NOTIFICATION_CHANNEL_ID = "nova_voice_channel"
+              const val NOTIFICATION_ID = 1001
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/data/CommandModels.kt
+          package com.nova.offlineassistant.data
+
+          enum class SwipeDirection { UP, DOWN, LEFT, RIGHT }
+          enum class ScrollDirection { UP, DOWN }
+          enum class VolumeChange { UP, DOWN, MUTE }
+          enum class BrightnessChange { UP, DOWN }
+
+          enum class QuickSettingTarget(
+              val displayName: String,
+              val tileKeywords: List<String>
+          ) {
+              WIFI("Wi-Fi", listOf("wi-fi", "wifi", "internet", "wlan")),
+              BLUETOOTH("Bluetooth", listOf("bluetooth")),
+              MOBILE_DATA("Mobile Data", listOf("mobile data", "cellular data", "data")),
+              AIRPLANE_MODE("Airplane Mode", listOf("airplane mode", "flight mode", "aeroplane mode")),
+              HOTSPOT("Hotspot", listOf("hotspot", "wi-fi hotspot", "personal hotspot", "tethering"))
+          }
+
+          sealed class CommandAction {
+              data class OpenApp(val packageName: String, val appLabel: String) : CommandAction()
+              data object GoBack : CommandAction()
+              data object GoHome : CommandAction()
+              data object RecentApps : CommandAction()
+              data object LockScreen : CommandAction()
+              data class Swipe(val direction: SwipeDirection) : CommandAction()
+              data class Scroll(val direction: ScrollDirection) : CommandAction()
+              data object TapCenter : CommandAction()
+              data class Volume(val change: VolumeChange) : CommandAction()
+              data class Brightness(val change: BrightnessChange) : CommandAction()
+              data class Flashlight(val turnOn: Boolean) : CommandAction()
+              data class ToggleQuickSetting(
+                  val target: QuickSettingTarget,
+                  val desiredState: Boolean?
+              ) : CommandAction()
+              data object OpenNotifications : CommandAction()
+              data object CloseNotifications : CommandAction()
+              data object Sleep : CommandAction()
+              data object StopListening : CommandAction()
+          }
+
+          data class CommandTemplate(
+              val id: String,
+              val title: String,
+              val defaultPhrases: List<String>,
+              val actionFactory: () -> CommandAction
+          )
+
+          data class ExecutionResult(
+              val success: Boolean,
+              val spokenFeedback: String
+          )
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/data/AppPreferences.kt
+          package com.nova.offlineassistant.data
+
+          import android.content.Context
+          import org.json.JSONArray
+          import org.json.JSONObject
+
+          class AppPreferences(context: Context) {
+              private val prefs = context.getSharedPreferences("nova_prefs", Context.MODE_PRIVATE)
+
+              var wakeSensitivity: Float
+                  get() = prefs.getFloat(KEY_SENSITIVITY, 0.65f).coerceIn(0.1f, 1.0f)
+                  set(value) = prefs.edit().putFloat(KEY_SENSITIVITY, value.coerceIn(0.1f, 1.0f)).apply()
+
+              var soundBeepEnabled: Boolean
+                  get() = prefs.getBoolean(KEY_BEEP, true)
+                  set(value) = prefs.edit().putBoolean(KEY_BEEP, value).apply()
+
+              var vibrationEnabled: Boolean
+                  get() = prefs.getBoolean(KEY_VIBRATE, true)
+                  set(value) = prefs.edit().putBoolean(KEY_VIBRATE, value).apply()
+
+              var ttsEnabled: Boolean
+                  get() = prefs.getBoolean(KEY_TTS, false)
+                  set(value) = prefs.edit().putBoolean(KEY_TTS, value).apply()
+
+              fun getCustomAliases(): Map<String, List<String>> {
+                  val raw = prefs.getString(KEY_ALIASES, null) ?: return emptyMap()
+                  return try {
+                      val obj = JSONObject(raw)
+                      val result = mutableMapOf<String, List<String>>()
+                      for (key in obj.keys()) {
+                          val arr = obj.optJSONArray(key) ?: continue
+                          val list = buildList {
+                              for (i in 0 until arr.length()) {
+                                  val phrase = arr.optString(i).trim().lowercase()
+                                  if (phrase.isNotEmpty()) add(phrase)
+                              }
+                          }
+                          if (list.isNotEmpty()) result[key] = list
+                      }
+                      result
+                  } catch (_: Exception) {
+                      emptyMap()
+                  }
+              }
+
+              fun setAliasesForCommand(commandId: String, aliases: List<String>) {
+                  val current = getCustomAliases().toMutableMap()
+                  val cleaned = aliases.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+                  if (cleaned.isEmpty()) {
+                      current.remove(commandId)
+                  } else {
+                      current[commandId] = cleaned
+                  }
+                  val obj = JSONObject()
+                  current.forEach { (id, list) ->
+                      obj.put(id, JSONArray(list))
+                  }
+                  prefs.edit().putString(KEY_ALIASES, obj.toString()).apply()
+              }
+
+              companion object {
+                  private const val KEY_SENSITIVITY = "wake_sensitivity"
+                  private const val KEY_BEEP = "sound_beep"
+                  private const val KEY_VIBRATE = "vibration_enabled"
+                  private const val KEY_TTS = "tts_enabled"
+                  private const val KEY_ALIASES = "custom_aliases_json"
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/apps/AppRepository.kt
+          package com.nova.offlineassistant.apps
+
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.os.Build
+
+          data class InstalledApp(
+              val packageName: String,
+              val label: String,
+              val normalizedVariants: List<String>
+          )
+
+          class AppRepository(private val context: Context) {
+              @Volatile
+              private var cachedApps: List<InstalledApp> = emptyList()
+
+              fun getInstalledApps(forceRefresh: Boolean = false): List<InstalledApp> {
+                  if (cachedApps.isNotEmpty() && !forceRefresh) return cachedApps
+
+                  val pm = context.packageManager
+                  val intent = Intent(Intent.ACTION_MAIN).apply {
+                      addCategory(Intent.CATEGORY_LAUNCHER)
+                  }
+
+                  val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+                  } else {
+                      @Suppress("DEPRECATION")
+                      pm.queryIntentActivities(intent, 0)
+                  }
+
+                  val apps = resolveInfos.mapNotNull { info ->
+                      val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                      if (pkg == context.packageName) return@mapNotNull null
+                      val label = info.loadLabel(pm).toString().trim()
+                      if (label.isEmpty()) return@mapNotNull null
+                      InstalledApp(
+                          packageName = pkg,
+                          label = label,
+                          normalizedVariants = buildVariants(label)
+                      )
+                  }.distinctBy { it.packageName }
+                      .sortedBy { it.label.lowercase() }
+
+                  cachedApps = apps
+                  return apps
+              }
+
+              private fun buildVariants(label: String): List<String> {
+                  val base = label.lowercase()
+                      .replace(Regex("[^a-z0-9 ]"), " ")
+                      .replace(Regex("\\s+"), " ")
+                      .trim()
+                  val splitCamel = label
+                      .replace(Regex("([a-z])([A-Z])"), "$1 $2")
+                      .lowercase()
+                      .replace(Regex("[^a-z0-9 ]"), " ")
+                      .replace(Regex("\\s+"), " ")
+                      .trim()
+
+                  return listOf(base, splitCamel).filter { it.isNotEmpty() }.distinct()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/parser/CommandParser.kt
+          package com.nova.offlineassistant.parser
+
+          import com.nova.offlineassistant.AppConstants
+          import com.nova.offlineassistant.apps.AppRepository
+          import com.nova.offlineassistant.data.*
+          import kotlin.math.max
+          import kotlin.math.min
+
+          class CommandParser(
+              private val appRepository: AppRepository,
+              private val prefs: AppPreferences
+          ) {
+              val fixedCommands: List<CommandTemplate> = listOf(
+                  CommandTemplate("go_back", "Go Back", listOf("go back", "back", "navigate back")) { CommandAction.GoBack },
+                  CommandTemplate("go_home", "Go Home", listOf("go home", "home", "home screen")) { CommandAction.GoHome },
+                  CommandTemplate("recent_apps", "Recent Apps", listOf("recent apps", "recents", "app switcher", "overview")) { CommandAction.RecentApps },
+                  CommandTemplate("lock_screen", "Lock Screen", listOf("lock screen", "lock phone", "lock device")) { CommandAction.LockScreen },
+                  CommandTemplate("swipe_up", "Swipe Up", listOf("swipe up")) { CommandAction.Swipe(SwipeDirection.UP) },
+                  CommandTemplate("swipe_down", "Swipe Down", listOf("swipe down")) { CommandAction.Swipe(SwipeDirection.DOWN) },
+                  CommandTemplate("swipe_left", "Swipe Left", listOf("swipe left")) { CommandAction.Swipe(SwipeDirection.LEFT) },
+                  CommandTemplate("swipe_right", "Swipe Right", listOf("swipe right")) { CommandAction.Swipe(SwipeDirection.RIGHT) },
+                  CommandTemplate("scroll_up", "Scroll Up", listOf("scroll up")) { CommandAction.Scroll(ScrollDirection.UP) },
+                  CommandTemplate("scroll_down", "Scroll Down", listOf("scroll down")) { CommandAction.Scroll(ScrollDirection.DOWN) },
+                  CommandTemplate("tap_center", "Tap Centre", listOf("tap centre", "tap center", "tap middle", "click center", "tap screen")) { CommandAction.TapCenter },
+                  CommandTemplate("volume_up", "Volume Up", listOf("volume up", "increase volume", "louder", "turn volume up")) { CommandAction.Volume(VolumeChange.UP) },
+                  CommandTemplate("volume_down", "Volume Down", listOf("volume down", "decrease volume", "quieter", "turn volume down")) { CommandAction.Volume(VolumeChange.DOWN) },
+                  CommandTemplate("volume_mute", "Mute Volume", listOf("mute", "volume mute", "mute volume", "silence")) { CommandAction.Volume(VolumeChange.MUTE) },
+                  CommandTemplate("brightness_up", "Brightness Up", listOf("brightness up", "increase brightness", "brighter")) { CommandAction.Brightness(BrightnessChange.UP) },
+                  CommandTemplate("brightness_down", "Brightness Down", listOf("brightness down", "decrease brightness", "dimmer", "dim screen")) { CommandAction.Brightness(BrightnessChange.DOWN) },
+                  CommandTemplate("flashlight_on", "Flashlight On", listOf("flashlight on", "turn flashlight on", "turn on flashlight", "torch on")) { CommandAction.Flashlight(true) },
+                  CommandTemplate("flashlight_off", "Flashlight Off", listOf("flashlight off", "turn flashlight off", "turn off flashlight", "torch off")) { CommandAction.Flashlight(false) },
+                  CommandTemplate("wifi_on", "Wi-Fi On", listOf("turn wifi on", "turn on wifi", "wifi on", "enable wifi")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.WIFI, true) },
+                  CommandTemplate("wifi_off", "Wi-Fi Off", listOf("turn wifi off", "turn off wifi", "wifi off", "disable wifi")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.WIFI, false) },
+                  CommandTemplate("bluetooth_on", "Bluetooth On", listOf("turn bluetooth on", "turn on bluetooth", "bluetooth on", "enable bluetooth")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.BLUETOOTH, true) },
+                  CommandTemplate("bluetooth_off", "Bluetooth Off", listOf("turn bluetooth off", "turn off bluetooth", "bluetooth off", "disable bluetooth")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.BLUETOOTH, false) },
+                  CommandTemplate("mobile_data_on", "Mobile Data On", listOf("turn mobile data on", "turn on mobile data", "mobile data on", "data on")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.MOBILE_DATA, true) },
+                  CommandTemplate("mobile_data_off", "Mobile Data Off", listOf("turn mobile data off", "turn off mobile data", "mobile data off", "data off")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.MOBILE_DATA, false) },
+                  CommandTemplate("airplane_on", "Airplane Mode On", listOf("turn airplane mode on", "airplane mode on", "flight mode on")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.AIRPLANE_MODE, true) },
+                  CommandTemplate("airplane_off", "Airplane Mode Off", listOf("turn airplane mode off", "airplane mode off", "flight mode off")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.AIRPLANE_MODE, false) },
+                  CommandTemplate("hotspot_on", "Hotspot On", listOf("turn hotspot on", "turn on hotspot", "hotspot on")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.HOTSPOT, true) },
+                  CommandTemplate("hotspot_off", "Hotspot Off", listOf("turn hotspot off", "turn off hotspot", "hotspot off")) { CommandAction.ToggleQuickSetting(QuickSettingTarget.HOTSPOT, false) },
+                  CommandTemplate("open_notifications", "Open Notifications", listOf("open notifications", "show notifications", "notifications")) { CommandAction.OpenNotifications },
+                  CommandTemplate("close_notifications", "Close Notifications", listOf("close notifications", "dismiss notifications", "hide notifications")) { CommandAction.CloseNotifications },
+                  CommandTemplate("sleep", "Sleep", listOf("sleep", "go to sleep", "pause listening")) { CommandAction.Sleep },
+                  CommandTemplate("stop_listening", "Stop Listening", listOf("stop listening", "exit assistant", "shut down")) { CommandAction.StopListening }
+              )
+
+              private val politeFillers = listOf(
+                  AppConstants.WAKE_WORD,
+                  AppConstants.ASSISTANT_NAME.lowercase(),
+                  "can you please",
+                  "could you please",
+                  "would you please",
+                  "can you",
+                  "could you",
+                  "would you",
+                  "will you",
+                  "please",
+                  "for me",
+                  "right now",
+                  "the"
+              )
+
+              fun buildVoskGrammarJson(): String {
+                  val customAliases = prefs.getCustomAliases()
+                  val phrases = LinkedHashSet<String>()
+
+                  fixedCommands.forEach { cmd ->
+                      cmd.defaultPhrases.forEach { addSanitized(phrases, it) }
+                      customAliases[cmd.id]?.forEach { addSanitized(phrases, it) }
+                  }
+
+                  phrases.add("open")
+                  phrases.add("launch")
+                  phrases.add("start")
+                  phrases.add("please")
+                  phrases.add("can you")
+
+                  appRepository.getInstalledApps().forEach { app ->
+                      app.normalizedVariants.forEach { variant ->
+                          addSanitized(phrases, "open $variant")
+                          addSanitized(phrases, variant)
+                      }
+                  }
+
+                  phrases.add("[unk]")
+                  return phrases.joinToString(prefix = "[", postfix = "]") { "\"$it\"" }
+              }
+
+              private fun addSanitized(target: MutableSet<String>, raw: String) {
+                  val clean = raw.lowercase()
+                      .replace("wi-fi", "wifi")
+                      .replace(Regex("[^a-z0-9 ]"), " ")
+                      .replace(Regex("\\s+"), " ")
+                      .trim()
+                  if (clean.isNotEmpty()) target.add(clean)
+              }
+
+              fun normalize(rawText: String): String {
+                  var text = rawText.lowercase()
+                      .replace("wi-fi", "wifi")
+                      .replace(Regex("[^a-z0-9 ]"), " ")
+                      .replace(Regex("\\s+"), " ")
+                      .trim()
+
+                  for (filler in politeFillers) {
+                      text = text.replace(Regex("\\b${Regex.escape(filler)}\\b"), " ")
+                  }
+                  return text.replace(Regex("\\s+"), " ").trim()
+              }
+
+              fun parse(rawText: String): CommandAction? {
+                  val cleaned = normalize(rawText)
+                  if (cleaned.isEmpty() || cleaned == "[unk]") return null
+
+                  val customAliases = prefs.getCustomAliases()
+
+                  val openPrefixes = listOf("open ", "launch ", "start ")
+                  for (prefix in openPrefixes) {
+                      if (cleaned.startsWith(prefix)) {
+                          val appQuery = cleaned.removePrefix(prefix).trim()
+                          if (appQuery.isNotEmpty()) {
+                              findBestApp(appQuery)?.let {
+                                  return CommandAction.OpenApp(it.packageName, it.label)
+                              }
+                          }
+                      }
+                  }
+
+                  for (cmd in fixedCommands) {
+                      val allPhrases = cmd.defaultPhrases.map { normalize(it) } +
+                          (customAliases[cmd.id]?.map { normalize(it) } ?: emptyList())
+                      if (cleaned in allPhrases) {
+                          return cmd.actionFactory()
+                      }
+                  }
+
+                  var bestCmd: CommandTemplate? = null
+                  var bestScore = 0.0
+                  for (cmd in fixedCommands) {
+                      val allPhrases = cmd.defaultPhrases.map { normalize(it) } +
+                          (customAliases[cmd.id]?.map { normalize(it) } ?: emptyList())
+                      for (phrase in allPhrases) {
+                          if (phrase.isEmpty()) continue
+                          val score = similarity(cleaned, phrase)
+                          if (score > bestScore) {
+                              bestScore = score
+                              bestCmd = cmd
+                          }
+                      }
+                  }
+                  if (bestCmd != null && bestScore >= 0.78) {
+                      return bestCmd.actionFactory()
+                  }
+
+                  findBestApp(cleaned)?.let {
+                      return CommandAction.OpenApp(it.packageName, it.label)
+                  }
+
+                  return null
+              }
+
+              private fun findBestApp(query: String) =
+                  appRepository.getInstalledApps()
+                      .mapNotNull { app ->
+                          val maxSim = app.normalizedVariants.maxOfOrNull { variant ->
+                              when {
+                                  variant == query -> 1.0
+                                  variant.contains(query) && query.length >= 3 -> 0.88
+                                  else -> similarity(query, variant)
+                              }
+                          } ?: 0.0
+                          if (maxSim >= 0.76) app to maxSim else null
+                      }
+                      .maxByOrNull { it.second }
+                      ?.first
+
+              private fun similarity(a: String, b: String): Double {
+                  if (a == b) return 1.0
+                  val maxLen = max(a.length, b.length)
+                  if (maxLen == 0) return 1.0
+                  val dist = levenshtein(a, b)
+                  return 1.0 - (dist.toDouble() / maxLen.toDouble())
+              }
+
+              private fun levenshtein(a: String, b: String): Int {
+                  val dp = IntArray(b.length + 1) { it }
+                  for (i in 1..a.length) {
+                      var prev = dp[0]
+                      dp[0] = i
+                      for (j in 1..b.length) {
+                          val temp = dp[j]
+                          val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                          dp[j] = min(min(dp[j] + 1, dp[j - 1] + 1), prev + cost)
+                          prev = temp
+                      }
+                  }
+                  return dp[b.length]
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/feedback/FeedbackManager.kt
+          package com.nova.offlineassistant.feedback
+
+          import android.content.Context
+          import android.media.AudioManager
+          import android.media.ToneGenerator
+          import android.os.Build
+          import android.os.VibrationEffect
+          import android.os.Vibrator
+          import android.os.VibratorManager
+          import android.speech.tts.TextToSpeech
+          import com.nova.offlineassistant.data.AppPreferences
+          import java.util.Locale
+
+          class FeedbackManager(
+              private val context: Context,
+              private val prefs: AppPreferences
+          ) {
+              private var tts: TextToSpeech? = null
+              @Volatile
+              private var ttsReady = false
+
+              private val vibrator: Vibrator? by lazy {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+                  } else {
+                      @Suppress("DEPRECATION")
+                      context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                  }
+              }
+
+              fun initTtsIfNeeded() {
+                  if (!prefs.ttsEnabled || tts != null) return
+                  tts = TextToSpeech(context.applicationContext) { status ->
+                      if (status == TextToSpeech.SUCCESS) {
+                          tts?.language = Locale.US
+                          ttsReady = true
+                      }
+                  }
+              }
+
+              fun onWakeWordDetected() {
+                  if (prefs.soundBeepEnabled) playTone(ToneGenerator.TONE_PROP_BEEP, 120)
+                  if (prefs.vibrationEnabled) vibrate(50L)
+              }
+
+              fun onCommandSuccess(spokenText: String? = null) {
+                  if (prefs.soundBeepEnabled) playTone(ToneGenerator.TONE_PROP_ACK, 110)
+                  if (prefs.vibrationEnabled) vibrate(35L)
+                  if (prefs.ttsEnabled && !spokenText.isNullOrBlank()) speakOffline(spokenText)
+              }
+
+              fun onCommandNotUnderstood() {
+                  if (prefs.soundBeepEnabled) playTone(ToneGenerator.TONE_PROP_NACK, 180)
+                  if (prefs.vibrationEnabled) vibrate(90L)
+                  if (prefs.ttsEnabled) speakOffline("Sorry, didn't catch that")
+              }
+
+              private fun playTone(toneType: Int, durationMs: Int) {
+                  try {
+                      val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70)
+                      tg.startTone(toneType, durationMs)
+                      android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                          try {
+                              tg.release()
+                          } catch (_: Exception) {
+                          }
+                      }, (durationMs + 80).toLong())
+                  } catch (_: Exception) {
+                  }
+              }
+
+              private fun vibrate(ms: Long) {
+                  try {
+                      val vib = vibrator ?: return
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                      } else {
+                          @Suppress("DEPRECATION")
+                          vib.vibrate(ms)
+                      }
+                  } catch (_: Exception) {
+                  }
+              }
+
+              private fun speakOffline(text: String) {
+                  initTtsIfNeeded()
+                  if (ttsReady) {
+                      tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nova_tts")
+                  }
+              }
+
+              fun shutdown() {
+                  try {
+                      tts?.stop()
+                      tts?.shutdown()
+                  } catch (_: Exception) {
+                  }
+                  tts = null
+                  ttsReady = false
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/accessibility/NovaAccessibilityService.kt
+          package com.nova.offlineassistant.accessibility
+
+          import android.accessibilityservice.AccessibilityService
+          import android.accessibilityservice.GestureDescription
+          import android.content.Intent
+          import android.graphics.Path
+          import android.os.Build
+          import android.os.Handler
+          import android.os.Looper
+          import android.provider.Settings
+          import android.view.accessibility.AccessibilityEvent
+          import android.view.accessibility.AccessibilityNodeInfo
+          import com.nova.offlineassistant.data.QuickSettingTarget
+          import com.nova.offlineassistant.data.ScrollDirection
+          import com.nova.offlineassistant.data.SwipeDirection
+
+          class NovaAccessibilityService : AccessibilityService() {
+
+              private val mainHandler = Handler(Looper.getMainLooper())
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  instance = this
+              }
+
+              override fun onUnbind(intent: Intent?): Boolean {
+                  if (instance === this) instance = null
+                  return super.onUnbind(intent)
+              }
+
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+                  // HARD RULE: Never read, store, or log screen content.
+              }
+
+              override fun onInterrupt() {
+              }
+
+              fun performBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+              fun performHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+              fun performRecents(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
+              fun performLockScreen(): Boolean {
+                  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                  } else {
+                      false
+                  }
+              }
+
+              fun openNotifications(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+
+              fun closeNotifications(): Boolean {
+                  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+                  } else {
+                      performGlobalAction(GLOBAL_ACTION_BACK)
+                  }
+              }
+
+              fun performSwipe(direction: SwipeDirection): Boolean {
+                  val dm = resources.displayMetrics
+                  val w = dm.widthPixels.toFloat()
+                  val h = dm.heightPixels.toFloat()
+                  val cx = w * 0.5f
+                  val cy = h * 0.5f
+
+                  val path = Path().apply {
+                      when (direction) {
+                          SwipeDirection.UP -> { moveTo(cx, h * 0.72f); lineTo(cx, h * 0.25f) }
+                          SwipeDirection.DOWN -> { moveTo(cx, h * 0.28f); lineTo(cx, h * 0.75f) }
+                          SwipeDirection.LEFT -> { moveTo(w * 0.82f, cy); lineTo(w * 0.18f, cy) }
+                          SwipeDirection.RIGHT -> { moveTo(w * 0.18f, cy); lineTo(w * 0.82f, cy) }
+                      }
+                  }
+                  return dispatchLinearGesture(path, 260L)
+              }
+
+              fun performScroll(direction: ScrollDirection): Boolean {
+                  val dm = resources.displayMetrics
+                  val cx = dm.widthPixels * 0.5f
+                  val h = dm.heightPixels.toFloat()
+                  val path = Path().apply {
+                      when (direction) {
+                          ScrollDirection.DOWN -> { moveTo(cx, h * 0.65f); lineTo(cx, h * 0.32f) }
+                          ScrollDirection.UP -> { moveTo(cx, h * 0.35f); lineTo(cx, h * 0.68f) }
+                      }
+                  }
+                  return dispatchLinearGesture(path, 300L)
+              }
+
+              fun performTapCenter(): Boolean {
+                  val dm = resources.displayMetrics
+                  val cx = dm.widthPixels * 0.5f
+                  val cy = dm.heightPixels * 0.5f
+                  val path = Path().apply { moveTo(cx, cy) }
+                  return dispatchLinearGesture(path, 60L)
+              }
+
+              private fun dispatchLinearGesture(path: Path, durationMs: Long): Boolean {
+                  val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+                  val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                  return dispatchGesture(gesture, null, null)
+              }
+
+              fun toggleQuickSetting(
+                  target: QuickSettingTarget,
+                  desiredState: Boolean?,
+                  onDone: (Boolean) -> Unit
+              ) {
+                  val opened = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+                  if (!opened) {
+                      openSettingsFallback(target)
+                      onDone(false)
+                      return
+                  }
+
+                  mainHandler.postDelayed({
+                      val clicked = tryClickTileInCurrentWindow(target, desiredState)
+                      if (clicked) {
+                          mainHandler.postDelayed({
+                              closeNotifications()
+                              onDone(true)
+                          }, 250L)
+                      } else {
+                          performSwipe(SwipeDirection.LEFT)
+                          mainHandler.postDelayed({
+                              val retryClicked = tryClickTileInCurrentWindow(target, desiredState)
+                              if (retryClicked) {
+                                  mainHandler.postDelayed({
+                                      closeNotifications()
+                                      onDone(true)
+                                  }, 250L)
+                              } else {
+                                  closeNotifications()
+                                  openSettingsFallback(target)
+                                  onDone(false)
+                              }
+                          }, 420L)
+                      }
+                  }, 550L)
+              }
+
+              private fun tryClickTileInCurrentWindow(
+                  target: QuickSettingTarget,
+                  desiredState: Boolean?
+              ): Boolean {
+                  val root = rootInActiveWindow ?: return false
+                  val matchedNode = findTileNode(root, target.tileKeywords) ?: return false
+
+                  val clickableNode = findClickableAncestorOrSelf(matchedNode) ?: matchedNode
+                  if (desiredState != null) {
+                      val currentlyChecked = isTileCurrentlyOn(matchedNode, clickableNode)
+                      if (currentlyChecked != null && currentlyChecked == desiredState) {
+                          return true
+                      }
+                  }
+                  return clickableNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+              }
+
+              private fun findTileNode(
+                  node: AccessibilityNodeInfo,
+                  keywords: List<String>
+              ): AccessibilityNodeInfo? {
+                  val text = node.text?.toString()?.lowercase()?.trim()
+                  val desc = node.contentDescription?.toString()?.lowercase()?.trim()
+
+                  val matched = keywords.any { kw ->
+                      (text != null && (text == kw || text.contains(kw))) ||
+                          (desc != null && (desc == kw || desc.contains(kw)))
+                  }
+                  if (matched) return node
+
+                  for (i in 0 until node.childCount) {
+                      val child = node.getChild(i) ?: continue
+                      val found = findTileNode(child, keywords)
+                      if (found != null) return found
+                  }
+                  return null
+              }
+
+              private fun findClickableAncestorOrSelf(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                  var current: AccessibilityNodeInfo? = node
+                  var depth = 0
+                  while (current != null && depth < 5) {
+                      if (current.isClickable) return current
+                      current = current.parent
+                      depth++
+                  }
+                  return null
+              }
+
+              private fun isTileCurrentlyOn(
+                  matchedNode: AccessibilityNodeInfo,
+                  clickableNode: AccessibilityNodeInfo
+              ): Boolean? {
+                  if (clickableNode.isCheckable) return clickableNode.isChecked
+                  if (matchedNode.isCheckable) return matchedNode.isChecked
+
+                  val stateDesc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      clickableNode.stateDescription?.toString()?.lowercase()
+                          ?: matchedNode.stateDescription?.toString()?.lowercase()
+                  } else null
+
+                  val desc = clickableNode.contentDescription?.toString()?.lowercase()
+                      ?: matchedNode.contentDescription?.toString()?.lowercase()
+
+                  val combined = "$stateDesc $desc"
+                  return when {
+                      combined.contains(" on") || combined.startsWith("on") || combined.contains("connected") -> true
+                      combined.contains(" off") || combined.startsWith("off") || combined.contains("disconnected") -> false
+                      else -> null
+                  }
+              }
+
+              fun openSettingsFallback(target: QuickSettingTarget) {
+                  val action = when (target) {
+                      QuickSettingTarget.WIFI -> Settings.ACTION_WIFI_SETTINGS
+                      QuickSettingTarget.BLUETOOTH -> Settings.ACTION_BLUETOOTH_SETTINGS
+                      QuickSettingTarget.MOBILE_DATA -> Settings.ACTION_NETWORK_OPERATOR_SETTINGS
+                      QuickSettingTarget.AIRPLANE_MODE -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+                      QuickSettingTarget.HOTSPOT -> Settings.ACTION_WIRELESS_SETTINGS
+                  }
+                  val intent = Intent(action).apply {
+                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  }
+                  try {
+                      startActivity(intent)
+                  } catch (_: Exception) {
+                      startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                  }
+              }
+
+              companion object {
+                  @Volatile
+                  var instance: NovaAccessibilityService? = null
+                      private set
+
+                  fun isEnabled(): Boolean = instance != null
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/executor/CommandExecutor.kt
+          package com.nova.offlineassistant.executor
+
+          import android.content.Context
+          import android.content.Intent
+          import android.hardware.camera2.CameraCharacteristics
+          import android.hardware.camera2.CameraManager
+          import android.media.AudioManager
+          import android.net.Uri
+          import android.provider.Settings
+          import com.nova.offlineassistant.accessibility.NovaAccessibilityService
+          import com.nova.offlineassistant.data.*
+
+          class CommandExecutor(
+              private val context: Context,
+              private val onServiceControl: (ServiceControlEvent) -> Unit = {}
+          ) {
+              enum class ServiceControlEvent { SLEEP, STOP }
+
+              fun execute(
+                  action: CommandAction,
+                  onComplete: (ExecutionResult) -> Unit
+              ) {
+                  when (action) {
+                      is CommandAction.OpenApp -> {
+                          val launchIntent = context.packageManager.getLaunchIntentForPackage(action.packageName)
+                          if (launchIntent != null) {
+                              launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                              context.startActivity(launchIntent)
+                              onComplete(ExecutionResult(true, "Opening ${action.appLabel}"))
+                          } else {
+                              onComplete(ExecutionResult(false, "Cannot open ${action.appLabel}"))
+                          }
+                      }
+
+                      is CommandAction.Volume -> handleVolume(action.change, onComplete)
+                      is CommandAction.Brightness -> handleBrightness(action.change, onComplete)
+                      is CommandAction.Flashlight -> handleFlashlight(action.turnOn, onComplete)
+
+                      CommandAction.Sleep -> {
+                          onServiceControl(ServiceControlEvent.SLEEP)
+                          onComplete(ExecutionResult(true, "Going to sleep"))
+                      }
+
+                      CommandAction.StopListening -> {
+                          onServiceControl(ServiceControlEvent.STOP)
+                          onComplete(ExecutionResult(true, "Stopping"))
+                      }
+
+                      else -> executeWithAccessibility(action, onComplete)
+                  }
+              }
+
+              private fun executeWithAccessibility(
+                  action: CommandAction,
+                  onComplete: (ExecutionResult) -> Unit
+              ) {
+                  val acc = NovaAccessibilityService.instance
+                  if (acc == null) {
+                      onComplete(ExecutionResult(false, "Enable Nova Accessibility Service first"))
+                      return
+                  }
+
+                  when (action) {
+                      CommandAction.GoBack -> onComplete(ExecutionResult(acc.performBack(), "Back"))
+                      CommandAction.GoHome -> onComplete(ExecutionResult(acc.performHome(), "Home"))
+                      CommandAction.RecentApps -> onComplete(ExecutionResult(acc.performRecents(), "Recent apps"))
+                      CommandAction.LockScreen -> onComplete(ExecutionResult(acc.performLockScreen(), "Locking screen"))
+                      CommandAction.OpenNotifications -> onComplete(ExecutionResult(acc.openNotifications(), "Notifications"))
+                      CommandAction.CloseNotifications -> onComplete(ExecutionResult(acc.closeNotifications(), "Closed"))
+                      CommandAction.TapCenter -> onComplete(ExecutionResult(acc.performTapCenter(), "Tapped"))
+                      is CommandAction.Swipe -> onComplete(ExecutionResult(acc.performSwipe(action.direction), "Swiped"))
+                      is CommandAction.Scroll -> onComplete(ExecutionResult(acc.performScroll(action.direction), "Scrolled"))
+                      is CommandAction.ToggleQuickSetting -> {
+                          acc.toggleQuickSetting(action.target, action.desiredState) { toggled ->
+                              if (toggled) {
+                                  onComplete(ExecutionResult(true, "${action.target.displayName} updated"))
+                              } else {
+                                  onComplete(ExecutionResult(true, "Opened ${action.target.displayName} settings"))
+                              }
+                          }
+                      }
+                      else -> onComplete(ExecutionResult(false, "Unsupported action"))
+                  }
+              }
+
+              private fun handleVolume(change: VolumeChange, onComplete: (ExecutionResult) -> Unit) {
+                  val am = context.getSystemService(AudioManager::class.java)
+                  val direction = when (change) {
+                      VolumeChange.UP -> AudioManager.ADJUST_RAISE
+                      VolumeChange.DOWN -> AudioManager.ADJUST_LOWER
+                      VolumeChange.MUTE -> AudioManager.ADJUST_MUTE
+                  }
+                  am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+                  val msg = when (change) {
+                      VolumeChange.UP -> "Volume up"
+                      VolumeChange.DOWN -> "Volume down"
+                      VolumeChange.MUTE -> "Muted"
+                  }
+                  onComplete(ExecutionResult(true, msg))
+              }
+
+              private fun handleBrightness(change: BrightnessChange, onComplete: (ExecutionResult) -> Unit) {
+                  if (!Settings.System.canWrite(context)) {
+                      val intent = Intent(
+                          Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                          Uri.parse("package:${context.packageName}")
+                      ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      context.startActivity(intent)
+                      onComplete(ExecutionResult(false, "Allow modify system settings"))
+                      return
+                  }
+
+                  val cr = context.contentResolver
+                  Settings.System.putInt(
+                      cr,
+                      Settings.System.SCREEN_BRIGHTNESS_MODE,
+                      Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                  )
+                  val current = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 128)
+                  val step = 45
+                  val next = when (change) {
+                      BrightnessChange.UP -> (current + step).coerceAtMost(255)
+                      BrightnessChange.DOWN -> (current - step).coerceAtLeast(15)
+                  }
+                  Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, next)
+                  onComplete(ExecutionResult(true, if (change == BrightnessChange.UP) "Brighter" else "Dimmer"))
+              }
+
+              private fun handleFlashlight(turnOn: Boolean, onComplete: (ExecutionResult) -> Unit) {
+                  try {
+                      val cm = context.getSystemService(CameraManager::class.java)
+                      val cameraId = cm.cameraIdList.firstOrNull { id ->
+                          val chars = cm.getCameraCharacteristics(id)
+                          val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                          val isBack = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+                          hasFlash && isBack
+                      } ?: cm.cameraIdList.firstOrNull { id ->
+                          cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                      }
+
+                      if (cameraId != null) {
+                          cm.setTorchMode(cameraId, turnOn)
+                          onComplete(ExecutionResult(true, if (turnOn) "Flashlight on" else "Flashlight off"))
+                      } else {
+                          onComplete(ExecutionResult(false, "No flashlight available"))
+                      }
+                  } catch (_: Exception) {
+                      onComplete(ExecutionResult(false, "Could not toggle flashlight"))
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/voice/AssetModelExtractor.kt
+          package com.nova.offlineassistant.voice
+
+          import android.content.Context
+          import java.io.File
+          import java.io.FileOutputStream
+
+          object AssetModelExtractor {
+              private const val DONE_MARKER = ".unpacked_v1"
+
+              fun ensureModelUnpacked(context: Context, assetDirName: String): File {
+                  val targetDir = File(context.filesDir, assetDirName)
+                  val marker = File(targetDir, DONE_MARKER)
+                  if (marker.exists() && targetDir.isDirectory) {
+                      return targetDir
+                  }
+
+                  if (targetDir.exists()) {
+                      targetDir.deleteRecursively()
+                  }
+                  copyAssetFolder(context, assetDirName, targetDir)
+                  marker.createNewFile()
+                  return targetDir
+              }
+
+              private fun copyAssetFolder(context: Context, assetPath: String, destDir: File) {
+                  val items = context.assets.list(assetPath) ?: emptyArray()
+                  if (items.isEmpty()) {
+                      throw IllegalStateException("Vosk model missing in assets/$assetPath")
+                  }
+                  destDir.mkdirs()
+
+                  for (item in items) {
+                      val childAssetPath = "$assetPath/$item"
+                      val subItems = context.assets.list(childAssetPath)
+                      val destFile = File(destDir, item)
+                      if (!subItems.isNullOrEmpty()) {
+                          copyAssetFolder(context, childAssetPath, destFile)
+                      } else {
+                          context.assets.open(childAssetPath).use { input ->
+                              FileOutputStream(destFile).use { output ->
+                                  input.copyTo(output, bufferSize = 8192)
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/voice/VoskEngine.kt
+          package com.nova.offlineassistant.voice
+
+          import android.annotation.SuppressLint
+          import android.content.Context
+          import android.media.AudioFormat
+          import android.media.AudioRecord
+          import android.media.MediaRecorder
+          import com.nova.offlineassistant.AppConstants
+          import com.nova.offlineassistant.data.AppPreferences
+          import com.nova.offlineassistant.parser.CommandParser
+          import org.json.JSONObject
+          import org.vosk.Model
+          import org.vosk.Recognizer
+          import kotlin.concurrent.thread
+          import kotlin.math.sqrt
+
+          class VoskEngine(
+              private val context: Context,
+              private val parser: CommandParser,
+              private val prefs: AppPreferences
+          ) {
+              enum class Mode { WAKE_WORD, COMMAND }
+
+              interface Listener {
+                  fun onModeChanged(mode: Mode)
+                  fun onWakeWordHeard()
+                  fun onCommandRecognized(rawText: String)
+                  fun onCommandTimeout()
+                  fun onEngineError(message: String)
+              }
+
+              @Volatile
+              private var running = false
+              @Volatile
+              private var currentMode = Mode.WAKE_WORD
+              @Volatile
+              private var needsGrammarRefresh = false
+
+              private var workerThread: Thread? = null
+              private var model: Model? = null
+              private var wakeRecognizer: Recognizer? = null
+              private var commandRecognizer: Recognizer? = null
+              private var listener: Listener? = null
+
+              fun refreshCommandGrammar() {
+                  needsGrammarRefresh = true
+              }
+
+              @SuppressLint("MissingPermission")
+              fun start(listener: Listener) {
+                  if (running) return
+                  this.listener = listener
+                  running = true
+
+                  workerThread = thread(name = "NovaVoskThread", priority = Thread.NORM_PRIORITY) {
+                      var audioRecord: AudioRecord? = null
+                      try {
+                          val modelDir = AssetModelExtractor.ensureModelUnpacked(
+                              context,
+                              AppConstants.MODEL_ASSET_DIR
+                          )
+                          val voskModel = Model(modelDir.absolutePath)
+                          model = voskModel
+
+                          val wakeGrammar = "[\"${AppConstants.WAKE_WORD}\", \"[unk]\"]"
+                          wakeRecognizer = Recognizer(voskModel, AppConstants.SAMPLE_RATE, wakeGrammar).apply {
+                              setWords(true)
+                          }
+                          commandRecognizer = Recognizer(
+                              voskModel,
+                              AppConstants.SAMPLE_RATE,
+                              parser.buildVoskGrammarJson()
+                          )
+
+                          val minBuffer = AudioRecord.getMinBufferSize(
+                              AppConstants.SAMPLE_RATE.toInt(),
+                              AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT
+                          ).coerceAtLeast(4096)
+
+                          audioRecord = AudioRecord(
+                              MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                              AppConstants.SAMPLE_RATE.toInt(),
+                              AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT,
+                              minBuffer * 2
+                          )
+
+                          if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                              listener.onEngineError("Microphone failed to initialize")
+                              return@thread
+                          }
+
+                          val buffer = ShortArray(2048)
+                          audioRecord.startRecording()
+                          currentMode = Mode.WAKE_WORD
+                          listener.onModeChanged(Mode.WAKE_WORD)
+
+                          var commandStartTime = 0L
+                          var ignoreAudioUntil = 0L
+
+                          while (running) {
+                              if (needsGrammarRefresh && currentMode == Mode.WAKE_WORD) {
+                                  needsGrammarRefresh = false
+                                  commandRecognizer?.close()
+                                  commandRecognizer = Recognizer(
+                                      voskModel,
+                                      AppConstants.SAMPLE_RATE,
+                                      parser.buildVoskGrammarJson()
+                                  )
+                              }
+
+                              val read = audioRecord.read(buffer, 0, buffer.size)
+                              if (read <= 0) continue
+
+                              val now = System.currentTimeMillis()
+                              if (now < ignoreAudioUntil) continue
+
+                              if (currentMode == Mode.WAKE_WORD) {
+                                  val wakeRec = wakeRecognizer ?: continue
+                                  val sensitivity = prefs.wakeSensitivity
+
+                                  if (sensitivity < 0.45f && computeRms(buffer, read) < 120.0) {
+                                      continue
+                                  }
+
+                                  val isFinal = wakeRec.acceptWaveForm(buffer, read)
+                                  val jsonStr = if (isFinal) wakeRec.result else wakeRec.partialResult
+                                  if (isWakeTriggered(jsonStr, isFinal, sensitivity)) {
+                                      wakeRec.reset()
+                                      commandRecognizer?.reset()
+                                      currentMode = Mode.COMMAND
+                                      commandStartTime = System.currentTimeMillis()
+                                      ignoreAudioUntil = commandStartTime + 220L
+                                      listener.onWakeWordHeard()
+                                      listener.onModeChanged(Mode.COMMAND)
+                                  }
+                              } else {
+                                  val cmdRec = commandRecognizer ?: continue
+                                  val isFinal = cmdRec.acceptWaveForm(buffer, read)
+                                  if (isFinal) {
+                                      val text = extractText(cmdRec.result)
+                                      cmdRec.reset()
+                                      currentMode = Mode.WAKE_WORD
+                                      listener.onModeChanged(Mode.WAKE_WORD)
+                                      if (text.isNotEmpty() && text != "[unk]") {
+                                          listener.onCommandRecognized(text)
+                                      } else {
+                                          listener.onCommandTimeout()
+                                      }
+                                  } else if (now - commandStartTime > AppConstants.COMMAND_LISTEN_TIMEOUT_MS) {
+                                      val finalText = extractText(cmdRec.finalResult)
+                                      cmdRec.reset()
+                                      currentMode = Mode.WAKE_WORD
+                                      listener.onModeChanged(Mode.WAKE_WORD)
+                                      if (finalText.isNotEmpty() && finalText != "[unk]") {
+                                          listener.onCommandRecognized(finalText)
+                                      } else {
+                                          listener.onCommandTimeout()
+                                      }
+                                  }
+                              }
+                          }
+                      } catch (e: Exception) {
+                          if (running) {
+                              listener.onEngineError(e.message ?: "Speech engine error")
+                          }
+                      } finally {
+                          try {
+                              audioRecord?.stop()
+                              audioRecord?.release()
+                          } catch (_: Exception) {
+                          }
+                          releaseNative()
+                      }
+                  }
+              }
+
+              fun stop() {
+                  running = false
+                  try {
+                      workerThread?.join(800)
+                  } catch (_: Exception) {
+                  }
+                  workerThread = null
+              }
+
+              private fun releaseNative() {
+                  try { wakeRecognizer?.close() } catch (_: Exception) {}
+                  try { commandRecognizer?.close() } catch (_: Exception) {}
+                  try { model?.close() } catch (_: Exception) {}
+                  wakeRecognizer = null
+                  commandRecognizer = null
+                  model = null
+              }
+
+              private fun isWakeTriggered(jsonStr: String, isFinal: Boolean, sensitivity: Float): Boolean {
+                  return try {
+                      val obj = JSONObject(jsonStr)
+                      val text = if (isFinal) obj.optString("text") else obj.optString("partial")
+                      if (!text.contains(AppConstants.WAKE_WORD)) return false
+                      if (!isFinal && sensitivity < 0.7f) return false
+
+                      val wordsArr = obj.optJSONArray("result") ?: return true
+                      val minConfidence = 0.85 - (sensitivity * 0.50)
+                      var minSeen = 1.0
+                      for (i in 0 until wordsArr.length()) {
+                          val conf = wordsArr.getJSONObject(i).optDouble("conf", 1.0)
+                          if (conf < minSeen) minSeen = conf
+                      }
+                      minSeen >= minConfidence
+                  } catch (_: Exception) {
+                      false
+                  }
+              }
+
+              private fun extractText(jsonStr: String): String {
+                  return try {
+                      JSONObject(jsonStr).optString("text", "").trim()
+                  } catch (_: Exception) {
+                      ""
+                  }
+              }
+
+              private fun computeRms(samples: ShortArray, count: Int): Double {
+                  var sum = 0.0
+                  for (i in 0 until count) {
+                      val s = samples[i].toDouble()
+                      sum += s * s
+                  }
+                  return sqrt(sum / count.coerceAtLeast(1))
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/voice/VoiceAssistantService.kt
+          package com.nova.offlineassistant.voice
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.os.Build
+          import android.os.IBinder
+          import androidx.core.app.NotificationCompat
+          import com.nova.offlineassistant.AppConstants
+          import com.nova.offlineassistant.MainActivity
+          import com.nova.offlineassistant.NovaApp
+          import com.nova.offlineassistant.executor.CommandExecutor
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.StateFlow
+          import kotlinx.coroutines.flow.asStateFlow
+
+          class VoiceAssistantService : Service() {
+
+              enum class ServiceState { STOPPED, LISTENING_WAKE, LISTENING_COMMAND, SLEEPING, ERROR }
+
+              private lateinit var app: NovaApp
+              private lateinit var engine: VoskEngine
+              private lateinit var executor: CommandExecutor
+
+              override fun onCreate() {
+                  super.onCreate()
+                  app = application as NovaApp
+                  createNotificationChannel()
+
+                  executor = CommandExecutor(this) { control ->
+                      when (control) {
+                          CommandExecutor.ServiceControlEvent.SLEEP -> enterSleepMode()
+                          CommandExecutor.ServiceControlEvent.STOP -> stopAssistant()
+                      }
+                  }
+
+                  engine = VoskEngine(this, app.commandParser, app.prefs)
+                  activeEngine = engine
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  when (intent?.action) {
+                      ACTION_STOP -> {
+                          stopAssistant()
+                          return START_NOT_STICKY
+                      }
+                      ACTION_SLEEP -> {
+                          enterSleepMode()
+                          return START_STICKY
+                      }
+                      ACTION_RESUME -> {
+                          startAssistantForeground()
+                          startListening()
+                          return START_STICKY
+                      }
+                      ACTION_REFRESH_GRAMMAR -> {
+                          engine.refreshCommandGrammar()
+                          return START_STICKY
+                      }
+                      else -> {
+                          startAssistantForeground()
+                          startListening()
+                          return START_STICKY
+                      }
+                  }
+              }
+
+              private fun startAssistantForeground() {
+                  val notification = buildNotification("Starting offline voice model...", sleeping = false)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      startForeground(
+                          AppConstants.NOTIFICATION_ID,
+                          notification,
+                          ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                      )
+                  } else {
+                      startForeground(AppConstants.NOTIFICATION_ID, notification)
+                  }
+              }
+
+              private fun startListening() {
+                  _state.value = ServiceState.LISTENING_WAKE
+                  updateNotification("Listening for \"Hey ${AppConstants.ASSISTANT_NAME}\"", sleeping = false)
+
+                  engine.start(object : VoskEngine.Listener {
+                      override fun onModeChanged(mode: VoskEngine.Mode) {
+                          when (mode) {
+                              VoskEngine.Mode.WAKE_WORD -> {
+                                  _state.value = ServiceState.LISTENING_WAKE
+                                  updateNotification("Listening for \"Hey ${AppConstants.ASSISTANT_NAME}\"", sleeping = false)
+                              }
+                              VoskEngine.Mode.COMMAND -> {
+                                  _state.value = ServiceState.LISTENING_COMMAND
+                                  updateNotification("Listening for command...", sleeping = false)
+                              }
+                          }
+                      }
+
+                      override fun onWakeWordHeard() {
+                          app.feedbackManager.onWakeWordDetected()
+                      }
+
+                      override fun onCommandRecognized(rawText: String) {
+                          _lastTranscript.value = rawText
+                          val action = app.commandParser.parse(rawText)
+                          if (action != null) {
+                              executor.execute(action) { result ->
+                                  if (result.success) {
+                                      app.feedbackManager.onCommandSuccess(result.spokenFeedback)
+                                  } else {
+                                      app.feedbackManager.onCommandNotUnderstood()
+                                  }
+                              }
+                          } else {
+                              app.feedbackManager.onCommandNotUnderstood()
+                          }
+                      }
+
+                      override fun onCommandTimeout() {
+                          app.feedbackManager.onCommandNotUnderstood()
+                      }
+
+                      override fun onEngineError(message: String) {
+                          _state.value = ServiceState.ERROR
+                          _lastError.value = message
+                          updateNotification("Error: $message", sleeping = true)
+                      }
+                  })
+              }
+
+              private fun enterSleepMode() {
+                  engine.stop()
+                  _state.value = ServiceState.SLEEPING
+                  updateNotification("Sleeping (tap Resume to listen)", sleeping = true)
+              }
+
+              private fun stopAssistant() {
+                  engine.stop()
+                  _state.value = ServiceState.STOPPED
+                  stopForeground(STOP_FOREGROUND_REMOVE)
+                  stopSelf()
+              }
+
+              private fun updateNotification(content: String, sleeping: Boolean) {
+                  val nm = getSystemService(NotificationManager::class.java)
+                  nm.notify(AppConstants.NOTIFICATION_ID, buildNotification(content, sleeping))
+              }
+
+              private fun buildNotification(content: String, sleeping: Boolean): Notification {
+                  val openIntent = PendingIntent.getActivity(
+                      this,
+                      0,
+                      Intent(this, MainActivity::class.java),
+                      PendingIntent.FLAG_IMMUTABLE
+                  )
+
+                  val toggleActionIntent = PendingIntent.getService(
+                      this,
+                      1,
+                      Intent(this, VoiceAssistantService::class.java).apply {
+                          action = if (sleeping) ACTION_RESUME else ACTION_SLEEP
+                      },
+                      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                  )
+
+                  val stopIntent = PendingIntent.getService(
+                      this,
+                      2,
+                      Intent(this, VoiceAssistantService::class.java).apply {
+                          action = ACTION_STOP
+                      },
+                      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                  )
+
+                  return NotificationCompat.Builder(this, AppConstants.NOTIFICATION_CHANNEL_ID)
+                      .setContentTitle("${AppConstants.ASSISTANT_NAME} Offline Assistant")
+                      .setContentText(content)
+                      .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                      .setOngoing(true)
+                      .setOnlyAlertOnce(true)
+                      .setContentIntent(openIntent)
+                      .addAction(0, if (sleeping) "Resume" else "Sleep", toggleActionIntent)
+                      .addAction(0, "Stop", stopIntent)
+                      .build()
+              }
+
+              private fun createNotificationChannel() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val channel = NotificationChannel(
+                          AppConstants.NOTIFICATION_CHANNEL_ID,
+                          "${AppConstants.ASSISTANT_NAME} Voice Service",
+                          NotificationManager.IMPORTANCE_LOW
+                      )
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+                  }
+              }
+
+              override fun onDestroy() {
+                  activeEngine = null
+                  engine.stop()
+                  _state.value = ServiceState.STOPPED
+                  super.onDestroy()
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              companion object {
+                  const val ACTION_START = "com.nova.offlineassistant.START"
+                  const val ACTION_STOP = "com.nova.offlineassistant.STOP"
+                  const val ACTION_SLEEP = "com.nova.offlineassistant.SLEEP"
+                  const val ACTION_RESUME = "com.nova.offlineassistant.RESUME"
+                  const val ACTION_REFRESH_GRAMMAR = "com.nova.offlineassistant.REFRESH_GRAMMAR"
+
+                  private val _state = MutableStateFlow(ServiceState.STOPPED)
+                  val state: StateFlow<ServiceState> = _state.asStateFlow()
+
+                  private val _lastTranscript = MutableStateFlow("")
+                  val lastTranscript: StateFlow<String> = _lastTranscript.asStateFlow()
+
+                  private val _lastError = MutableStateFlow<String?>(null)
+                  val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+                  @Volatile
+                  private var activeEngine: VoskEngine? = null
+
+                  fun startService(context: Context) {
+                      val intent = Intent(context, VoiceAssistantService::class.java).apply {
+                          action = ACTION_START
+                      }
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          context.startForegroundService(intent)
+                      } else {
+                          context.startService(intent)
+                      }
+                  }
+
+                  fun stopService(context: Context) {
+                      context.startService(
+                          Intent(context, VoiceAssistantService::class.java).apply { action = ACTION_STOP }
+                      )
+                  }
+
+                  fun notifyGrammarChanged(context: Context) {
+                      activeEngine?.refreshCommandGrammar()
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/NovaApp.kt
+          package com.nova.offlineassistant
+
+          import android.app.Application
+          import com.nova.offlineassistant.apps.AppRepository
+          import com.nova.offlineassistant.data.AppPreferences
+          import com.nova.offlineassistant.feedback.FeedbackManager
+          import com.nova.offlineassistant.parser.CommandParser
+
+          class NovaApp : Application() {
+              lateinit var prefs: AppPreferences
+                  private set
+              lateinit var appRepository: AppRepository
+                  private set
+              lateinit var commandParser: CommandParser
+                  private set
+              lateinit var feedbackManager: FeedbackManager
+                  private set
+
+              override fun onCreate() {
+                  super.onCreate()
+                  prefs = AppPreferences(this)
+                  appRepository = AppRepository(this)
+                  commandParser = CommandParser(appRepository, prefs)
+                  feedbackManager = FeedbackManager(this, prefs)
+              }
+
+              override fun onTerminate() {
+                  feedbackManager.shutdown()
+                  super.onTerminate()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/ui/theme/Theme.kt
+          package com.nova.offlineassistant.ui.theme
+
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.lightColorScheme
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.graphics.Color
+
+          private val NovaColors = lightColorScheme(
+              primary = Color(0xFF1565C0),
+              secondary = Color(0xFF00838F),
+              background = Color(0xFFF7F9FC),
+              surface = Color.White
+          )
+
+          @Composable
+          fun NovaTheme(content: @Composable () -> Unit) {
+              MaterialTheme(
+                  colorScheme = NovaColors,
+                  content = content
+              )
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/ui/OnboardingScreen.kt
+          package com.nova.offlineassistant.ui
+
+          import android.Manifest
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.PowerManager
+          import android.provider.Settings
+          import androidx.activity.compose.rememberLauncherForActivityResult
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.core.content.ContextCompat
+          import androidx.lifecycle.Lifecycle
+          import androidx.lifecycle.LifecycleEventObserver
+          import androidx.lifecycle.compose.LocalLifecycleOwner
+          import com.nova.offlineassistant.accessibility.NovaAccessibilityService
+
+          @Composable
+          fun OnboardingScreen() {
+              val context = LocalContext.current
+              val lifecycleOwner = LocalLifecycleOwner.current
+
+              var refreshTick by remember { mutableIntStateOf(0) }
+
+              DisposableEffect(lifecycleOwner) {
+                  val observer = LifecycleEventObserver { _, event ->
+                      if (event == Lifecycle.Event.ON_RESUME) {
+                          refreshTick++
+                      }
+                  }
+                  lifecycleOwner.lifecycle.addObserver(observer)
+                  onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+              }
+
+              val micGranted = remember(refreshTick) {
+                  ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                      PackageManager.PERMISSION_GRANTED
+              }
+              val notifGranted = remember(refreshTick) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                          PackageManager.PERMISSION_GRANTED
+                  } else true
+              }
+              val accEnabled = remember(refreshTick) { NovaAccessibilityService.isEnabled() }
+              val batteryExcluded = remember(refreshTick) {
+                  val pm = context.getSystemService(PowerManager::class.java)
+                  pm.isIgnoringBatteryOptimizations(context.packageName)
+              }
+              val writeSettingsGranted = remember(refreshTick) {
+                  Settings.System.canWrite(context)
+              }
+
+              var hiosConfirmed by remember { mutableStateOf(false) }
+
+              val micLauncher = rememberLauncherForActivityResult(
+                  ActivityResultContracts.RequestPermission()
+              ) { refreshTick++ }
+
+              val notifLauncher = rememberLauncherForActivityResult(
+                  ActivityResultContracts.RequestPermission()
+              ) { refreshTick++ }
+
+              Column(
+                  modifier = Modifier
+                      .fillMaxSize()
+                      .verticalScroll(rememberScrollState())
+                      .padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp)
+              ) {
+                  Text("Device Setup (Tecno Pop 10)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                  Text(
+                      "Complete each step below. Status updates automatically when you return to the app.",
+                      style = MaterialTheme.typography.bodyMedium
+                  )
+
+                  SetupStepCard(
+                      title = "1. Microphone Permission",
+                      description = "Required for offline Vosk wake word & command listening.",
+                      isReady = micGranted,
+                      buttonText = if (micGranted) "Granted" else "Grant Microphone",
+                      onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                  )
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      SetupStepCard(
+                          title = "2. Notification Permission",
+                          description = "Needed for the persistent foreground listening notification.",
+                          isReady = notifGranted,
+                          buttonText = if (notifGranted) "Granted" else "Allow Notifications",
+                          onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                      )
+                  }
+
+                  SetupStepCard(
+                      title = "3. Accessibility Service (+ Restricted Settings)",
+                      description = "Android 13+ blocks sideloaded Accessibility by default:\n" +
+                          "• Tap 'Open App Info' -> tap ⋮ (top right) -> 'Allow restricted settings'.\n" +
+                          "• Then tap 'Open Accessibility' -> enable Nova Voice Control.",
+                      isReady = accEnabled,
+                      buttonText = if (accEnabled) "Enabled" else "Open Accessibility",
+                      onClick = {
+                          context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                      },
+                      secondaryButtonText = if (!accEnabled) "Open App Info" else null,
+                      onSecondaryClick = {
+                          context.startActivity(
+                              Intent(
+                                  Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                  Uri.parse("package:${context.packageName}")
+                              )
+                          )
+                      }
+                  )
+
+                  SetupStepCard(
+                      title = "4. Battery Optimization Exclusion",
+                      description = "Prevents Android from killing the offline voice listener.",
+                      isReady = batteryExcluded,
+                      buttonText = if (batteryExcluded) "Excluded" else "Exclude from Battery Opt.",
+                      onClick = {
+                          context.startActivity(
+                              Intent(
+                                  Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                  Uri.parse("package:${context.packageName}")
+                              )
+                          )
+                      }
+                  )
+
+                  SetupStepCard(
+                      title = "5. HiOS Autostart & Background Lock",
+                      description = "On Tecno HiOS:\n" +
+                          "• Open Phone Master / App Management -> Auto-start -> enable Nova.\n" +
+                          "• In Recent Apps, pull down / tap lock icon on Nova so HiOS doesn't clear it.",
+                      isReady = hiosConfirmed,
+                      buttonText = if (hiosConfirmed) "Confirmed" else "Mark HiOS Step Done",
+                      onClick = { hiosConfirmed = !hiosConfirmed },
+                      secondaryButtonText = "Open App Info",
+                      onSecondaryClick = {
+                          context.startActivity(
+                              Intent(
+                                  Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                  Uri.parse("package:${context.packageName}")
+                              )
+                          )
+                      }
+                  )
+
+                  SetupStepCard(
+                      title = "6. Modify System Settings (Optional)",
+                      description = "Allows voice commands to raise or lower screen brightness.",
+                      isReady = writeSettingsGranted,
+                      buttonText = if (writeSettingsGranted) "Allowed" else "Allow Brightness Control",
+                      onClick = {
+                          context.startActivity(
+                              Intent(
+                                  Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                  Uri.parse("package:${context.packageName}")
+                              )
+                          )
+                      }
+                  )
+              }
+          }
+
+          @Composable
+          private fun SetupStepCard(
+              title: String,
+              description: String,
+              isReady: Boolean,
+              buttonText: String,
+              onClick: () -> Unit,
+              secondaryButtonText: String? = null,
+              onSecondaryClick: (() -> Unit)? = null
+          ) {
+              val statusColor = if (isReady) Color(0xFF2E7D32) else Color(0xFFC62828)
+              val statusLabel = if (isReady) "READY" else "ACTION NEEDED"
+
+              Card(modifier = Modifier.fillMaxWidth()) {
+                  Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                      Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                          verticalAlignment = Alignment.CenterVertically
+                      ) {
+                          Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                          Surface(color = statusColor.copy(alpha = 0.14f), shape = MaterialTheme.shapes.small) {
+                              Text(
+                                  text = statusLabel,
+                                  color = statusColor,
+                                  style = MaterialTheme.typography.labelSmall,
+                                  fontWeight = FontWeight.Bold,
+                                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                              )
+                          }
+                      }
+                      Text(description, style = MaterialTheme.typography.bodySmall)
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Button(onClick = onClick) { Text(buttonText) }
+                          if (secondaryButtonText != null && onSecondaryClick != null) {
+                              OutlinedButton(onClick = onSecondaryClick) { Text(secondaryButtonText) }
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/ui/HomeScreen.kt
+          package com.nova.offlineassistant.ui
+
+          import android.Manifest
+          import android.content.pm.PackageManager
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.core.content.ContextCompat
+          import com.nova.offlineassistant.AppConstants
+          import com.nova.offlineassistant.NovaApp
+          import com.nova.offlineassistant.data.*
+          import com.nova.offlineassistant.executor.CommandExecutor
+          import com.nova.offlineassistant.voice.VoiceAssistantService
+
+          @Composable
+          fun HomeScreen() {
+              val context = LocalContext.current
+              val app = context.applicationContext as NovaApp
+              val executor = remember { CommandExecutor(context) }
+
+              val serviceState by VoiceAssistantService.state.collectAsState()
+              val lastTranscript by VoiceAssistantService.lastTranscript.collectAsState()
+              val lastError by VoiceAssistantService.lastError.collectAsState()
+
+              var typedCommand by remember { mutableStateOf("") }
+              var testOutput by remember { mutableStateOf("Ready") }
+
+              val isRunning = serviceState != VoiceAssistantService.ServiceState.STOPPED
+
+              Column(
+                  modifier = Modifier
+                      .fillMaxSize()
+                      .verticalScroll(rememberScrollState())
+                      .padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(14.dp)
+              ) {
+                  Text(
+                      "${AppConstants.ASSISTANT_NAME} Offline Assistant",
+                      style = MaterialTheme.typography.titleLarge,
+                      fontWeight = FontWeight.Bold
+                  )
+
+                  Card(modifier = Modifier.fillMaxWidth()) {
+                      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                          Text("Voice Service Status: ${serviceState.name}", fontWeight = FontWeight.SemiBold)
+                          if (lastTranscript.isNotBlank()) {
+                              Text("Last heard: \"$lastTranscript\"", style = MaterialTheme.typography.bodySmall)
+                          }
+                          if (!lastError.isNullOrBlank()) {
+                              Text("Error: $lastError", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                          }
+                          Button(
+                              onClick = {
+                                  if (isRunning) {
+                                      VoiceAssistantService.stopService(context)
+                                  } else {
+                                      val hasMic = ContextCompat.checkSelfPermission(
+                                          context,
+                                          Manifest.permission.RECORD_AUDIO
+                                      ) == PackageManager.PERMISSION_GRANTED
+                                      if (!hasMic) {
+                                          testOutput = "Grant Microphone permission on Setup tab first."
+                                      } else {
+                                          VoiceAssistantService.startService(context)
+                                      }
+                                  }
+                              },
+                              modifier = Modifier.fillMaxWidth()
+                          ) {
+                              Text(if (isRunning) "Stop Listening Service" else "Start Listening (\"Hey ${AppConstants.ASSISTANT_NAME}\")")
+                          }
+                      }
+                  }
+
+                  Card(modifier = Modifier.fillMaxWidth()) {
+                      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Text("Test Command by Typing", fontWeight = FontWeight.SemiBold)
+                          OutlinedTextField(
+                              value = typedCommand,
+                              onValueChange = { typedCommand = it },
+                              label = { Text("e.g. please open settings, swipe up, turn wifi on") },
+                              singleLine = true,
+                              modifier = Modifier.fillMaxWidth()
+                          )
+                          Button(
+                              onClick = {
+                                  val action = app.commandParser.parse(typedCommand)
+                                  if (action == null) {
+                                      testOutput = "Not understood: \"$typedCommand\""
+                                      app.feedbackManager.onCommandNotUnderstood()
+                                  } else {
+                                      executor.execute(action) { res ->
+                                          testOutput = res.spokenFeedback
+                                          if (res.success) app.feedbackManager.onCommandSuccess(res.spokenFeedback)
+                                      }
+                                  }
+                              },
+                              modifier = Modifier.fillMaxWidth()
+                          ) {
+                              Text("Run Typed Command")
+                          }
+                          Text("Result: $testOutput", style = MaterialTheme.typography.bodySmall)
+                      }
+                  }
+
+                  Card(modifier = Modifier.fillMaxWidth()) {
+                      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Text("Quick Action Tests (Phases 1 & 2)", fontWeight = FontWeight.SemiBold)
+                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                              OutlinedButton(
+                                  onClick = { executor.execute(CommandAction.Swipe(SwipeDirection.UP)) { testOutput = it.spokenFeedback } },
+                                  modifier = Modifier.weight(1f)
+                              ) { Text("Swipe Up") }
+                              OutlinedButton(
+                                  onClick = { executor.execute(CommandAction.GoBack) { testOutput = it.spokenFeedback } },
+                                  modifier = Modifier.weight(1f)
+                              ) { Text("Go Back") }
+                          }
+                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                              OutlinedButton(
+                                  onClick = {
+                                      executor.execute(CommandAction.ToggleQuickSetting(QuickSettingTarget.WIFI, null)) {
+                                          testOutput = it.spokenFeedback
+                                      }
+                                  },
+                                  modifier = Modifier.weight(1f)
+                              ) { Text("Toggle Wi-Fi") }
+                              OutlinedButton(
+                                  onClick = {
+                                      executor.execute(CommandAction.ToggleQuickSetting(QuickSettingTarget.BLUETOOTH, null)) {
+                                          testOutput = it.spokenFeedback
+                                      }
+                                  },
+                                  modifier = Modifier.weight(1f)
+                              ) { Text("Toggle BT") }
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/ui/CommandsScreen.kt
+          package com.nova.offlineassistant.ui
+
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import com.nova.offlineassistant.NovaApp
+          import com.nova.offlineassistant.data.CommandTemplate
+          import com.nova.offlineassistant.voice.VoiceAssistantService
+
+          @Composable
+          fun CommandsScreen() {
+              val context = LocalContext.current
+              val app = context.applicationContext as NovaApp
+
+              var aliasesMap by remember { mutableStateOf(app.prefs.getCustomAliases()) }
+              var editingCmd by remember { mutableStateOf<CommandTemplate?>(null) }
+              var aliasInput by remember { mutableStateOf("") }
+
+              LazyColumn(
+                  modifier = Modifier.fillMaxSize(),
+                  contentPadding = PaddingValues(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                  item {
+                      Text("Fixed Commands & Aliases", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                      Text(
+                          "Tap any command to add custom spoken aliases (comma-separated). Also works with \"open <app name>\".",
+                          style = MaterialTheme.typography.bodySmall
+                      )
+                  }
+
+                  items(app.commandParser.fixedCommands, key = { it.id }) { cmd ->
+                      val custom = aliasesMap[cmd.id].orEmpty()
+                      Card(
+                          onClick = {
+                              editingCmd = cmd
+                              aliasInput = custom.joinToString(", ")
+                          },
+                          modifier = Modifier.fillMaxWidth()
+                      ) {
+                          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                              Text(cmd.title, fontWeight = FontWeight.SemiBold)
+                              Text(
+                                  "Default: ${cmd.defaultPhrases.joinToString(", ")}",
+                                  style = MaterialTheme.typography.bodySmall
+                              )
+                              if (custom.isNotEmpty()) {
+                                  Text(
+                                      "Aliases: ${custom.joinToString(", ")}",
+                                      color = MaterialTheme.colorScheme.primary,
+                                      style = MaterialTheme.typography.bodySmall
+                                  )
+                              }
+                          }
+                      }
+                  }
+              }
+
+              val target = editingCmd
+              if (target != null) {
+                  AlertDialog(
+                      onDismissRequest = { editingCmd = null },
+                      title = { Text("Aliases for ${target.title}") },
+                      text = {
+                          OutlinedTextField(
+                              value = aliasInput,
+                              onValueChange = { aliasInput = it },
+                              label = { Text("Comma-separated phrases") },
+                              modifier = Modifier.fillMaxWidth()
+                          )
+                      },
+                      confirmButton = {
+                          Button(onClick = {
+                              val list = aliasInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                              app.prefs.setAliasesForCommand(target.id, list)
+                              aliasesMap = app.prefs.getCustomAliases()
+                              VoiceAssistantService.notifyGrammarChanged(context)
+                              editingCmd = null
+                          }) { Text("Save") }
+                      },
+                      dismissButton = {
+                          TextButton(onClick = { editingCmd = null }) { Text("Cancel") }
+                      }
+                  )
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/ui/SettingsScreen.kt
+          package com.nova.offlineassistant.ui
+
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import com.nova.offlineassistant.AppConstants
+          import com.nova.offlineassistant.NovaApp
+          import kotlin.math.roundToInt
+
+          @Composable
+          fun SettingsScreen() {
+              val context = LocalContext.current
+              val app = context.applicationContext as NovaApp
+
+              var sensitivity by remember { mutableFloatStateOf(app.prefs.wakeSensitivity) }
+              var beepEnabled by remember { mutableStateOf(app.prefs.soundBeepEnabled) }
+              var vibrateEnabled by remember { mutableStateOf(app.prefs.vibrationEnabled) }
+              var ttsEnabled by remember { mutableStateOf(app.prefs.ttsEnabled) }
+
+              Column(
+                  modifier = Modifier
+                      .fillMaxSize()
+                      .padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(16.dp)
+              ) {
+                  Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+
+                  Card(modifier = Modifier.fillMaxWidth()) {
+                      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Text(
+                              "Wake Word Sensitivity (\"Hey ${AppConstants.ASSISTANT_NAME}\"): ${(sensitivity * 100).roundToInt()}%",
+                              fontWeight = FontWeight.SemiBold
+                          )
+                          Slider(
+                              value = sensitivity,
+                              onValueChange = {
+                                  sensitivity = it
+                                  app.prefs.wakeSensitivity = it
+                              },
+                              valueRange = 0.1f..1.0f
+                          )
+                          Text(
+                              "Higher = easier to trigger in quiet rooms. Lower = fewer false triggers in noisy places.",
+                              style = MaterialTheme.typography.bodySmall
+                          )
+                      }
+                  }
+
+                  Card(modifier = Modifier.fillMaxWidth()) {
+                      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          ToggleRow("Sound Beeps", beepEnabled) {
+                              beepEnabled = it
+                              app.prefs.soundBeepEnabled = it
+                          }
+                          ToggleRow("Vibration Feedback", vibrateEnabled) {
+                              vibrateEnabled = it
+                              app.prefs.vibrationEnabled = it
+                          }
+                          ToggleRow("Offline TTS Confirmation", ttsEnabled) {
+                              ttsEnabled = it
+                              app.prefs.ttsEnabled = it
+                              if (it) app.feedbackManager.initTtsIfNeeded()
+                          }
+                      }
+                  }
+
+                  OutlinedButton(onClick = { app.feedbackManager.onWakeWordDetected() }) {
+                      Text("Test Wake Beep & Vibration")
+                  }
+              }
+          }
+
+          @Composable
+          private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+              Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
+              ) {
+                  Text(label)
+                  Switch(checked = checked, onCheckedChange = onCheckedChange)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/nova/offlineassistant/MainActivity.kt
+          package com.nova.offlineassistant
+
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Build
+          import androidx.compose.material.icons.filled.Home
+          import androidx.compose.material.icons.filled.List
+          import androidx.compose.material.icons.filled.Settings
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Modifier
+          import com.nova.offlineassistant.ui.*
+          import com.nova.offlineassistant.ui.theme.NovaTheme
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContent {
+                      NovaTheme {
+                          var selectedTab by remember { mutableIntStateOf(0) }
+
+                          Scaffold(
+                              bottomBar = {
+                                  NavigationBar {
+                                      NavigationBarItem(
+                                          selected = selectedTab == 0,
+                                          onClick = { selectedTab = 0 },
+                                          icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
+                                          label = { Text("Home") }
+                                      )
+                                      NavigationBarItem(
+                                          selected = selectedTab == 1,
+                                          onClick = { selectedTab = 1 },
+                                          icon = { Icon(Icons.Default.Build, contentDescription = "Setup") },
+                                          label = { Text("Setup") }
+                                      )
+                                      NavigationBarItem(
+                                          selected = selectedTab == 2,
+                                          onClick = { selectedTab = 2 },
+                                          icon = { Icon(Icons.Default.List, contentDescription = "Commands") },
+                                          label = { Text("Commands") }
+                                      )
+                                      NavigationBarItem(
+                                          selected = selectedTab == 3,
+                                          onClick = { selectedTab = 3 },
+                                          icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                                          label = { Text("Settings") }
+                                      )
+                                  }
+                              }
+                          ) { padding ->
+                              Box(modifier = Modifier.padding(padding)) {
+                                  when (selectedTab) {
+                                      0 -> HomeScreen()
+                                      1 -> OnboardingScreen()
+                                      2 -> CommandsScreen()
+                                      3 -> SettingsScreen()
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Download & unpack Vosk English model
+        run: |
+          mkdir -p app/src/main/assets/model-en-us
+          curl -L -o vosk-model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q vosk-model.zip -d /tmp/vosk
+          cp -r /tmp/vosk/vosk-model-small-en-us-0.15/* app/src/main/assets/model-en-us/
+          rm -rf vosk-model.zip /tmp/vosk
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload downloadable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
